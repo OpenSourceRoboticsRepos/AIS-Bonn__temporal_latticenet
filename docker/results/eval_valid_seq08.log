@@ -1,0 +1,36 @@
+[eval] model: 02062022_2037_multi_Kitti_Ref_sigma0.6_typegru-gru-aflow-gru_frames4_scope3_epoch2.pt (26 classes, rnn_modules=['gru', 'gru', 'aflow', 'gru'], frames=4, scope=3)
+[eval] SemanticKITTI valid split (seq 08): evaluating 4071 of 4071 scans
+adding stepdown with output of  192
+adding stepdown with output of  96
+adding bottleneck with output of  8
+
+[eval] per-class IoU (seq 08):
+  car                     92.9
+  bicycle                 37.9
+  motorcycle              54.6
+  truck                   52.9
+  other-vehicle           37.2
+  person                  18.3
+  bicyclist                0.0
+  motorcyclist             0.0
+  road                    92.6
+  parking                 33.8
+  sidewalk                77.8
+  other-ground             1.3
+  building                89.2
+  fence                   59.3
+  vegetation              87.8
+  trunk                   62.0
+  terrain                 75.7
+  pole                    60.8
+  traffic-sign            48.6
+  moving-car              61.8
+  moving-bicyclist        74.5
+  moving-person           58.0
+  moving-motorcyclist      0.0  (not in GT)
+  moving-truck             0.0
+  moving other-vehicle     0.0  (not in GT)
+[eval] scans=4071  mIoU(repo Scores)=50.6  mIoU(API, 23 present classes)=51.2  mIoU(API, all 25)=47.1  acc=91.0
+[eval] forward: 116 ms last cloud, 245 ms all 4 clouds; max GPU mem 1.1 GB
+[eval] results written to /out/eval_valid.json
+[demo] RESULT: PASS

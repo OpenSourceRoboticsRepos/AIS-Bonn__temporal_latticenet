@@ -1,0 +1,65 @@
+# Temporal LatticeNet (ICRA 2022, "Abstract Flow for Temporal Semantic Segmentation on the
+# Permutohedral Lattice"): GPU image that evaluates the released GRU-GRU-AFlow-GRU model on
+# SemanticKITTI.
+#
+# The upstream seq_docker/Dockerfile builds PyTorch 1.7.1 from source (hours) and then needs
+# an interactive session with an SSH key to clone easy_pbr / data_loaders / lattice_net; the
+# easy_pbr fork it names (peerschuett/easy_pbr) no longer exists. This image starts from NGC
+# PyTorch 22.04 (torch 1.12, CUDA 11.6, C++11 ABI) and builds RaduAlexandru/easy_pbr,
+# RaduAlexandru/data_loaders and peerschuett/lattice_net (branch sequenceLearning) at pinned 2022
+# commits over HTTPS. GPU only (the lattice kernels are CUDA; no CPU path).
+#
+# Build (from the repository root):
+#   docker build -f docker/Dockerfile.demo -t osrr/ais-bonn__temporal_latticenet:demo .
+# Smoke demo (needs the image and a writable <data> dir; the first 40 scans of SemanticKITTI
+# seq 08 are fetched by HTTP range requests from the public KITTI/SemanticKITTI zips):
+#   docker run --rm --gpus all -v <data>:/workspace/Data/SemanticKitti \
+#       osrr/ais-bonn__temporal_latticenet:demo
+# Full validation run (sequence 08, 4071 scans, ~8 GB; fetch it first with
+#   python3 docker/fetch_semantickitti_seq.py <data> --seq 08):
+#   docker run --rm --gpus all --shm-size 8g -v <data>:/workspace/Data/SemanticKitti \
+#       osrr/ais-bonn__temporal_latticenet:demo python docker/eval_valid.py
+FROM nvcr.io/nvidia/pytorch:22.04-py3
+
+# NGC PyTorch 1.12 (CUDA 11.6, cuDNN 8.4, conda Python 3.8) is built with the C++11 ABI, which the
+# apt OpenCV/Boost used by easy_pbr need; the pip torch wheels (old ABI) fail to link. PCL
+# (optional in easy_pbr) and libboost-all-dev are left out to keep the image small.
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libglfw3-dev libboost-system-dev libboost-thread-dev libboost-filesystem-dev \
+        libeigen3-dev libopencv-dev libkqueue-dev \
+        libgl1-mesa-dev libglu1-mesa-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir hjson termcolor torchnet visdom remotezip \
+ && FORCE_CUDA=1 TORCH_CUDA_ARCH_LIST="8.6" pip install --no-cache-dir --no-build-isolation torch-scatter==2.0.9
+
+# Ubuntu's OpenMPI (pulled in by libopencv-dev via VTK/HDF5) shadows HPC-X's libopen-pal
+ENV LD_LIBRARY_PATH=/opt/hpcx/ompi/lib:$LD_LIBRARY_PATH
+
+ARG MAX_JOBS=8
+ENV TORCH_CUDA_ARCH_LIST="8.6"
+WORKDIR /opt
+# easy_pbr: upstream of the vanished peerschuett fork, last commit before the paper code release
+RUN git clone https://github.com/RaduAlexandru/easy_pbr.git && cd easy_pbr \
+ && git checkout e68f092 && git submodule update --init --recursive \
+ && sed -i 's/option(CORE_WITH_PCL "Compile with PCL" ON)/option(CORE_WITH_PCL "Compile with PCL" OFF)/' CMakeLists.txt \
+ && git -C deps/pybind11 fetch --depth 1 origin tag v2.9.2 && git -C deps/pybind11 checkout v2.9.2 \
+ && sed -i "s/'-j4'/'-j${MAX_JOBS}'/" setup.py \
+ && python setup.py develop
+RUN git clone https://github.com/RaduAlexandru/data_loaders.git && cd data_loaders \
+ && git checkout dba3aca && git submodule update --init --recursive \
+ && sed -i "s/'-j4'/'-j${MAX_JOBS}'/" setup.py \
+ && CXXFLAGS="-DCV_LOAD_IMAGE_ANYDEPTH=2 -DCV_BGR2GRAY=6 -DCV_RGB2GRAY=7 -DCV_LOAD_IMAGE_UNCHANGED=-1 -DCV_LOAD_IMAGE_COLOR=1 -DCV_LOAD_IMAGE_GRAYSCALE=0" python setup.py develop
+RUN git clone -b sequenceLearning https://github.com/peerschuett/lattice_net.git && cd lattice_net \
+ && git checkout bedee4c && git submodule update --init --recursive \
+ && sed -i "s/'-j4'/'-j${MAX_JOBS}'/" setup.py \
+ && CMAKE_PREFIX_PATH=$(python -c "import torch, os; print(os.path.dirname(torch.__file__))") \
+    CPATH=/usr/include/opencv4 python setup.py develop
+
+# the configs and scripts hard-code /workspace/temporal_latticenet and /workspace/Data
+COPY . /workspace/temporal_latticenet
+RUN useradd -m -u 1000 osrr && mkdir -p /workspace/Data/SemanticKitti \
+ && chown -R osrr /workspace /opt/easy_pbr /opt/data_loaders /opt/lattice_net
+WORKDIR /workspace/temporal_latticenet
+USER osrr
+CMD ["bash", "docker/run_demo.sh"]
